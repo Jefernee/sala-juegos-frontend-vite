@@ -318,9 +318,9 @@ function VistaAnual({ data, onSelectMes }) {
               <span className="er-mes-nombre">{m.nombreMes || MESES[m.mes]}</span>
               {m.generado ? (
                 <>
-                  <span className="er-col-num er-col-sec er-pos">{fmt(m.totalIngresos)}</span>
-                  <span className="er-col-num er-col-sec er-neg">{fmt(m.totalEgresos)}</span>
-                  <span className={`er-col-num ${signClass(m.utilidadNeta)}`}>{fmt(m.utilidadNeta)}</span>
+                  <span className="er-col-num er-col-sec er-col-ing er-pos" data-lbl="Ingresos">{fmt(m.totalIngresos)}</span>
+                  <span className="er-col-num er-col-sec er-col-eg er-neg" data-lbl="Egresos">{fmt(m.totalEgresos)}</span>
+                  <span className={`er-col-num er-col-util ${signClass(m.utilidadNeta)}`}>{fmt(m.utilidadNeta)}</span>
                   <span className="er-mes-chevron"><ChevronRight size={16} /></span>
                 </>
               ) : (
