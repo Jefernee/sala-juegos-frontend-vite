@@ -64,6 +64,7 @@ export const getLocalDateString = () => {
 
 export const ICONOS_GANANCIA = {
   "Maquinas Chinos": "🎰",
+  "Maquinas Chinos 2": "🎰",
   "Maquinas Zapata": "🕹️",
   Futbolin: "⚽",
   Peluches: "🧸",
