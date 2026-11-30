@@ -122,34 +122,38 @@ function TablaProductosDetalle({ productos = [] }) {
   return (
     <div className="rv-card">
       <div className="rv-prod-head">
-        <span>Producto</span>
-        <span className="rv-col-uds rv-prod-num">Uds</span>
-        <span className="rv-col-rec rv-prod-num">Recaudado</span>
-        <span className="rv-col-costo rv-prod-num">Costo</span>
-        <span className="rv-prod-num">Ganancia</span>
-        <span className="rv-prod-right">Margen</span>
+        <span className="rv-c-nom">Producto</span>
+        <span className="rv-col-uds rv-prod-num rv-c-ven">Uds</span>
+        <span className="rv-col-rec rv-prod-num rv-c-rec">Recaudado</span>
+        <span className="rv-col-costo rv-prod-num rv-c-cos">Costo</span>
+        <span className="rv-prod-num rv-c-gan">Ganancia</span>
+        <span className="rv-prod-right rv-c-mg">Margen</span>
       </div>
       {rows.map((p, i) => {
         const costo = (p.totalRecaudado || 0) - (p.ganancia || 0);
         const mg = p.totalRecaudado > 0 ? ((p.ganancia || 0) / p.totalRecaudado) * 100 : 0;
         return (
           <div key={p.nombre + i} className="rv-prod-row">
-            <span className="rv-prod-nombre" title={p.nombre}>{p.nombre}</span>
-            <span className="rv-col-uds rv-prod-num">{fmtN(p.totalVendido)}u</span>
-            <span className="rv-col-rec rv-prod-num" style={{ color: "#b45309" }}>{fmt(p.totalRecaudado)}</span>
-            <span className="rv-col-costo rv-prod-num" style={{ color: "#b91c1c" }}>{fmt(costo)}</span>
-            <span className="rv-prod-num" style={{ color: "#047857", fontWeight: 600 }}>{fmt(p.ganancia || 0)}</span>
-            <span className="rv-prod-right">{margenBadge(mg)}</span>
+            <span className="rv-prod-nombre rv-c-nom" title={p.nombre}>{p.nombre}</span>
+            <span className="rv-linea2">
+              <span className="rv-col-uds rv-prod-num rv-c-ven">{fmtN(p.totalVendido)}u</span>
+              <span className="rv-col-rec rv-prod-num rv-c-rec" data-lbl="Recaudado" style={{ color: "#b45309" }}>{fmt(p.totalRecaudado)}</span>
+              <span className="rv-col-costo rv-prod-num rv-c-cos" data-lbl="Costo" style={{ color: "#b91c1c" }}>{fmt(costo)}</span>
+            </span>
+            <span className="rv-prod-num rv-c-gan" style={{ color: "#047857", fontWeight: 600 }}>{fmt(p.ganancia || 0)}</span>
+            <span className="rv-prod-right rv-c-mg">{margenBadge(mg)}</span>
           </div>
         );
       })}
       <div className="rv-prod-total">
-        <span>Total ({fmtN(rows.length)})</span>
-        <span className="rv-col-uds rv-prod-num">{fmtN(tUds)}u</span>
-        <span className="rv-col-rec rv-prod-num" style={{ color: "#b45309" }}>{fmt(tRec)}</span>
-        <span className="rv-col-costo rv-prod-num" style={{ color: "#b91c1c" }}>{fmt(tCosto)}</span>
-        <span className="rv-prod-num" style={{ color: "#047857" }}>{fmt(tGan)}</span>
-        <span className="rv-prod-right">{margenBadge(tMargen)}</span>
+        <span className="rv-c-nom">Total ({fmtN(rows.length)})</span>
+        <span className="rv-linea2">
+          <span className="rv-col-uds rv-prod-num rv-c-ven">{fmtN(tUds)}u</span>
+          <span className="rv-col-rec rv-prod-num rv-c-rec" data-lbl="Recaudado" style={{ color: "#b45309" }}>{fmt(tRec)}</span>
+          <span className="rv-col-costo rv-prod-num rv-c-cos" data-lbl="Costo" style={{ color: "#b91c1c" }}>{fmt(tCosto)}</span>
+        </span>
+        <span className="rv-prod-num rv-c-gan" style={{ color: "#047857" }}>{fmt(tGan)}</span>
+        <span className="rv-prod-right rv-c-mg">{margenBadge(tMargen)}</span>
       </div>
     </div>
   );
@@ -201,6 +205,197 @@ function CalendarioHeatmap({ dias = [], año, mes }) {
   );
 }
 
+// ─── Ventas por mes (vista del año) ─────────────────────────────────────────
+// Gráfico de línea, solo montos: lo recaudado (azul, con área suave) y la
+// ganancia (verde), en la misma escala de colones. Tocar un mes lo marca con
+// una línea vertical y abajo sale su detalle en plata, contra el mes anterior,
+// con el botón para abrirlo. Arranca en el mes más reciente. El tramo hacia el
+// mes en curso va punteado: ese mes todavía no terminó.
+// Reemplazó a las barras apiladas costo/ganancia, que no decían cuánto era
+// cada mes y en el teléfono abrían el mes con el primer toque.
+const MESES_MINUS = MESES.map((m) => m.toLowerCase());
+const COLOR_VENDIDO = "#1d4ed8";
+const COLOR_GANANCIA = "#047857";
+const enMiles = (n) => (n >= 1000 ? `${String.fromCodePoint(0x20a1)}${milesPunto(n / 1000)} mil` : fmt(n));
+
+// Escala "redonda" para las líneas guía: 50 mil, 100 mil, 200 mil…
+const pasoRedondo = (max) => {
+  const crudo = max / 3;
+  const pot = 10 ** Math.floor(Math.log10(crudo || 1));
+  return [1, 2, 2.5, 5, 10].map((k) => k * pot).find((v) => v >= crudo) || pot * 10;
+};
+
+// Ancho real del contenedor: el SVG se dibuja a ese tamaño (sin estirar
+// letras) y se rehace si cambia, por ejemplo al girar el teléfono.
+function useAncho() {
+  const [ancho, setAncho] = useState(0);
+  const [nodo, setNodo] = useState(null);
+  useEffect(() => {
+    if (!nodo) return undefined;
+    const ro = new ResizeObserver(([e]) => setAncho(Math.round(e.contentRect.width)));
+    ro.observe(nodo);
+    return () => ro.disconnect();
+  }, [nodo]);
+  return [setNodo, ancho];
+}
+
+function GraficoMeses({ meses = [], año, onSelectMes }) {
+  const [ref, ancho] = useAncho();
+  const hoy = new Date();
+  const esAñoActual = Number(año) === hoy.getFullYear();
+  const mesHoy = hoy.getMonth() + 1;
+  const filas = meses.map((m) => ({
+    mes: m.mes,
+    rec: m.totalRecaudado || 0,
+    gan: m.gananciaTotal || 0,
+    costo: m.totalCosto ?? ((m.totalRecaudado || 0) - (m.gananciaTotal || 0)),
+    hay: (m.totalRecaudado || 0) > 0,
+    enCurso: esAñoActual && m.mes === mesHoy,
+  }));
+  const conVentas = filas.filter((m) => m.hay);
+  const cerrados = conVentas.filter((m) => !m.enCurso);
+  const promedio = cerrados.length ? cerrados.reduce((a, m) => a + m.rec, 0) / cerrados.length : 0;
+  const mejor = cerrados.reduce((b, m) => (!b || m.rec > b.rec ? m : b), null);
+  const [elegido, setElegido] = useState(() => conVentas[conVentas.length - 1]?.mes ?? null);
+
+  if (!conVentas.length) return <div className="rv-empty">Sin ventas este año</div>;
+
+  const sel = conVentas.find((m) => m.mes === elegido) || null;
+  const previo = sel ? [...conVentas].reverse().find((m) => m.mes < sel.mes) : null;
+  const dif = sel && previo && !sel.enCurso ? sel.rec - previo.rec : null;
+  const difPct = dif != null && previo.rec > 0 ? (dif / previo.rec) * 100 : null;
+  const diasMes = sel ? new Date(año, sel.mes, 0).getDate() : 0;
+
+  // Geometría
+  const ALTO = 190, IZQ = 56, DER = 12, ARR = 16, ABA = 26;
+  const W = Math.max(ancho, 260);
+  const maxRec = Math.max(...filas.map((m) => m.rec), 1);
+  const paso = pasoRedondo(maxRec);
+  const tope = paso * Math.ceil(maxRec / paso);
+  const x = (mes) => IZQ + ((mes - 1) / 11) * (W - IZQ - DER);
+  const y = (v) => ARR + (1 - v / tope) * (ALTO - ARR - ABA);
+  const guias = Array.from({ length: Math.round(tope / paso) + 1 }, (_, i) => i * paso);
+
+  // Tramos: sólido entre meses cerrados, punteado hacia el mes en curso.
+  const camino = (clave) => {
+    const pts = conVentas.map((m) => [x(m.mes), y(m[clave])]);
+    const curso = conVentas[conVentas.length - 1]?.enCurso;
+    const solidos = curso ? pts.slice(0, -1) : pts;
+    const d = solidos.map(([a, b], i) => `${i ? "L" : "M"}${a},${b}`).join(" ");
+    const n = pts.length;
+    const dCurso = curso && n > 1 ? `M${pts[n - 2][0]},${pts[n - 2][1]} L${pts[n - 1][0]},${pts[n - 1][1]}` : "";
+    return { d, dCurso, solidos };
+  };
+  const vend = camino("rec");
+  const gan = camino("gan");
+  const ult = vend.solidos[vend.solidos.length - 1];
+  const area = vend.solidos.length > 1
+    ? `${vend.d} L${ult[0]},${y(0)} L${vend.solidos[0][0]},${y(0)} Z`
+    : "";
+  const columna = (W - IZQ - DER) / 11;
+
+  return (
+    <div className="rv-gm">
+      {mejor && (
+        <p className="rv-gm-resumen">
+          El mejor mes fue <strong>{MESES[mejor.mes]}</strong>: se recaudaron <strong>{fmt(mejor.rec)}</strong>.
+          {" "}En promedio se recaudan <strong>{fmt(promedio)}</strong> por mes.
+        </p>
+      )}
+      <div className="rv-gm-leyenda">
+        <span><i style={{ background: COLOR_VENDIDO }} />Recaudado</span>
+        <span><i style={{ background: COLOR_GANANCIA }} />Ganancia</span>
+        <span className="rv-gm-leyenda-hint">Tocá un mes para ver el detalle</span>
+      </div>
+
+      <div ref={ref} className="rv-gm-lienzo">
+        {ancho > 0 && (
+          <svg width={W} height={ALTO} role="img" aria-label="Recaudado y ganancia por mes">
+            {guias.map((v) => (
+              <g key={v}>
+                <line x1={IZQ} x2={W - DER} y1={y(v)} y2={y(v)} className="rv-gm-guia" />
+                <text x={IZQ - 8} y={y(v) + 4} textAnchor="end" className="rv-gm-eje">{v === 0 ? fmt(0) : enMiles(v)}</text>
+              </g>
+            ))}
+            {filas.map((m) => (
+              <text key={m.mes} x={x(m.mes)} y={ALTO - 8} textAnchor="middle"
+                className={`rv-gm-eje${m.mes === elegido ? " rv-gm-eje--sel" : ""}${m.hay ? "" : " rv-gm-eje--vacio"}`}>
+                {MESES_SHORT[m.mes]}
+              </text>
+            ))}
+            {sel && <line x1={x(sel.mes)} x2={x(sel.mes)} y1={ARR - 4} y2={y(0)} className="rv-gm-cruz" />}
+
+            {area && <path d={area} fill={COLOR_VENDIDO} opacity="0.08" />}
+            <path d={vend.d} fill="none" stroke={COLOR_VENDIDO} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+            {vend.dCurso && <path d={vend.dCurso} fill="none" stroke={COLOR_VENDIDO} strokeWidth="2" strokeDasharray="4 4" />}
+            <path d={gan.d} fill="none" stroke={COLOR_GANANCIA} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+            {gan.dCurso && <path d={gan.dCurso} fill="none" stroke={COLOR_GANANCIA} strokeWidth="2" strokeDasharray="4 4" />}
+
+            {conVentas.map((m) => {
+              const s = m.mes === elegido;
+              const r = s ? 5.5 : 4;
+              return (
+                <g key={m.mes}>
+                  <circle cx={x(m.mes)} cy={y(m.rec)} r={r} fill={m.enCurso ? "#fff" : COLOR_VENDIDO} stroke={m.enCurso ? COLOR_VENDIDO : "#fff"} strokeWidth="2" />
+                  <circle cx={x(m.mes)} cy={y(m.gan)} r={r} fill={m.enCurso ? "#fff" : COLOR_GANANCIA} stroke={m.enCurso ? COLOR_GANANCIA : "#fff"} strokeWidth="2" />
+                </g>
+              );
+            })}
+
+            {/* Zonas táctiles: toda la columna de cada mes */}
+            {filas.map((m) => (
+              <rect key={m.mes} x={x(m.mes) - columna / 2} y={0} width={columna} height={ALTO}
+                fill="transparent" style={{ cursor: m.hay ? "pointer" : "default" }}
+                onClick={() => m.hay && setElegido(m.mes)}>
+                <title>{m.hay ? `${MESES[m.mes]}: ${fmt(m.rec)} recaudados` : `${MESES[m.mes]}: sin ventas`}</title>
+              </rect>
+            ))}
+          </svg>
+        )}
+      </div>
+
+      {sel && (
+        <div className="rv-gm-detalle">
+          <p className="rv-gm-detalle-mes">
+            {MESES[sel.mes]} {año}
+            {sel.enCurso && <span className="rv-gm-curso"> · va en curso (día {hoy.getDate()} de {diasMes})</span>}
+          </p>
+          {/* La resta a la vista: de dónde sale la ganancia. El costo es la
+              distancia entre la línea azul y la verde. */}
+          <div className="rv-gm-resta">
+            <div className="rv-gm-resta-fila">
+              <span className="rv-gm-cifra-lbl"><i style={{ background: COLOR_VENDIDO }} />Recaudado</span>
+              <span className="rv-gm-resta-monto">{fmt(sel.rec)}</span>
+            </div>
+            <div className="rv-gm-resta-fila rv-gm-resta-fila--costo">
+              <span className="rv-gm-cifra-lbl">− Costo de los productos</span>
+              <span className="rv-gm-resta-monto">{fmt(sel.costo)}</span>
+            </div>
+            <div className="rv-gm-resta-fila rv-gm-resta-fila--total">
+              <span className="rv-gm-cifra-lbl"><i style={{ background: COLOR_GANANCIA }} />= Ganancia</span>
+              <span className="rv-gm-resta-monto" style={{ color: COLOR_GANANCIA }}>{fmt(sel.gan)}</span>
+            </div>
+          </div>
+          {dif != null && (
+            <p className={`rv-gm-contra ${dif >= 0 ? "rv-gm-sube" : "rv-gm-baja"}`}>
+              {dif >= 0 ? "▲" : "▼"} Se recaudaron {fmt(Math.abs(dif))} {dif >= 0 ? "más" : "menos"} que en {MESES_MINUS[previo.mes]}
+              {difPct != null && ` (${dif >= 0 ? "+" : "−"}${fmtPct(Math.abs(difPct))})`}
+            </p>
+          )}
+          {sel.enCurso && previo && (
+            <p className="rv-gm-contra rv-gm-neutro">
+              {MESES[previo.mes]} cerró con {fmt(previo.rec)} recaudados.
+            </p>
+          )}
+          <button type="button" className="rv-gm-abrir" onClick={() => onSelectMes(sel.mes)}>
+            Ver {MESES_MINUS[sel.mes]} completo →
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function VistaAnual({ data, onSelectMes }) {
   const meses    = data?.meses || [];
   const totRec   = meses.reduce((a, m) => a + (m.totalRecaudado || 0), 0);
@@ -208,7 +403,6 @@ function VistaAnual({ data, onSelectMes }) {
   const totUds   = meses.reduce((a, m) => a + (m.totalUnidadesVendidas || 0), 0);
   const totCosto = meses.reduce((a, m) => a + (m.totalCosto     || 0), 0);
   const totGan   = meses.reduce((a, m) => a + (m.gananciaTotal  || 0), 0);
-  const maxRec   = Math.max(...meses.map((m) => m.totalRecaudado || 0), 1);
   const ticket   = totVen > 0 ? totRec / totVen : 0;
   const margenAno = totRec > 0 ? (totGan / totRec) * 100 : 0;
   return (
@@ -222,43 +416,28 @@ function VistaAnual({ data, onSelectMes }) {
         <KPICard label="Unidades vendidas" value={fmtN(totUds)}  sub="Productos despachados"         icon={Package}          color="#b45309" />
       </div>
       <div className="rv-seccion">
-        <p className="rv-seccion-titulo"><BarChart2 size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Ingresos por mes — clic para ver detalle</p>
+        <p className="rv-seccion-titulo"><BarChart2 size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Ventas por mes</p>
         <div className="rv-card">
-          <div className="rv-meses-barras">
-            {meses.map((m) => (
-              <button key={m.mes} className={`rv-mes-btn${m.totalVentas ? " rv-mes-activo" : ""}`} onClick={() => m.totalVentas && onSelectMes(m.mes)} title={m.totalVentas ? `Ver ${m.nombreMes || MESES[m.mes]}` : "Sin datos"}>
-                <div className="rv-mes-barra-outer">
-                  <div className="rv-mes-barra-doble">
-                    <div className="rv-mes-barra-inner" style={{ height:`${pct(m.totalCosto||0,maxRec)}%`, background: m.totalVentas?"rgba(185,28,28,0.6)":"#e5e7eb" }} />
-                    <div className="rv-mes-barra-inner" style={{ height:`${pct(m.gananciaTotal||0,maxRec)}%`, background: m.totalVentas?"#047857":"#e5e7eb" }} />
-                  </div>
-                </div>
-                <span className="rv-mes-lbl">{MESES_SHORT[m.mes]}</span>
-                <span className="rv-mes-ventas">{m.totalVentas || 0}</span>
-              </button>
-            ))}
-          </div>
-          <div className="rv-leyenda-barras">
-            <span className="rv-ley-item"><span className="rv-ley-dot" style={{ background:"#047857" }} />Ganancia</span>
-            <span className="rv-ley-item"><span className="rv-ley-dot" style={{ background:"rgba(185,28,28,0.6)" }} />Costo</span>
-          </div>
+          <GraficoMeses meses={meses} año={data?.año} onSelectMes={onSelectMes} />
         </div>
       </div>
       <div className="rv-seccion">
         <p className="rv-seccion-titulo"><Layers size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Detalle por mes</p>
         <div className="rv-card">
-          <div className="rv-tabla-anual-head rv-tabla-6col"><span>Mes</span><span>Ventas</span><span>Recaudado</span><span>Costo</span><span>Ganancia</span><span style={{ textAlign:"right" }}>Margen</span></div>
+          <div className="rv-tabla-anual-head rv-tabla-6col"><span className="rv-c-nom">Mes</span><span className="rv-c-ven">Ventas</span><span className="rv-c-rec">Recaudado</span><span className="rv-c-cos">Costo</span><span className="rv-c-gan">Ganancia</span><span className="rv-c-mg" style={{ textAlign:"right" }}>Margen</span></div>
           <div className="rv-tabla-anual-divider" />
           {meses.map((m) => {
             const mg = m.totalRecaudado > 0 ? ((m.gananciaTotal||0)/m.totalRecaudado)*100 : 0;
             return (
               <div key={m.mes} className={`rv-tabla-anual-row rv-tabla-6col${m.totalVentas?" rv-tabla-anual-row--activo":""}`} onClick={() => m.totalVentas && onSelectMes(m.mes)}>
-                <span className="rv-tabla-mes-nombre">{m.nombreMes || MESES[m.mes]}</span>
-                <span className="rv-tabla-cell">{fmtN(m.totalVentas)}</span>
-                <span className="rv-tabla-cell rv-tabla-cell--accent">{fmt(m.totalRecaudado)}</span>
-                <span className="rv-tabla-cell" style={{ color:"#b91c1c" }}>{fmt(m.totalCosto)}</span>
-                <span className="rv-tabla-cell" style={{ color:"#047857", fontWeight:600 }}>{fmt(m.gananciaTotal)}</span>
-                <span className="rv-tabla-cell rv-tabla-cell--right">
+                <span className="rv-tabla-mes-nombre rv-c-nom">{m.nombreMes || MESES[m.mes]}</span>
+                <span className="rv-linea2">
+                  <span className="rv-tabla-cell rv-c-ven" data-suf=" ventas">{fmtN(m.totalVentas)}</span>
+                  <span className="rv-tabla-cell rv-tabla-cell--accent rv-c-rec" data-lbl="Recaudado">{fmt(m.totalRecaudado)}</span>
+                  <span className="rv-tabla-cell rv-c-cos" data-lbl="Costo" style={{ color:"#b91c1c" }}>{fmt(m.totalCosto)}</span>
+                </span>
+                <span className="rv-tabla-cell rv-c-gan" style={{ color:"#047857", fontWeight:600 }}>{fmt(m.gananciaTotal)}</span>
+                <span className="rv-tabla-cell rv-tabla-cell--right rv-c-mg">
                   <span className="rv-margen-badge" style={{ background:mg>20?"rgba(4,120,87,0.12)":mg>0?"rgba(180,83,9,0.12)":"rgba(185,28,28,0.12)", color:mg>20?"#047857":mg>0?"#b45309":"#b91c1c" }}>{fmtPct(mg)}</span>
                 </span>
               </div>
@@ -266,11 +445,13 @@ function VistaAnual({ data, onSelectMes }) {
           })}
           <div className="rv-tabla-anual-divider" />
           <div className="rv-tabla-anual-total rv-tabla-6col">
-            <span>Total año</span><span>{fmtN(totVen)}</span>
-            <span style={{ color:"#b45309" }}>{fmt(totRec)}</span>
-            <span style={{ color:"#b91c1c" }}>{fmt(totCosto)}</span>
-            <span style={{ color:"#047857" }}>{fmt(totGan)}</span>
-            <span style={{ textAlign:"right" }}>
+            <span className="rv-c-nom">Total año</span><span className="rv-linea2">
+              <span className="rv-c-ven" data-suf=" ventas">{fmtN(totVen)}</span>
+              <span className="rv-c-rec" data-lbl="Recaudado" style={{ color:"#b45309" }}>{fmt(totRec)}</span>
+              <span className="rv-c-cos" data-lbl="Costo" style={{ color:"#b91c1c" }}>{fmt(totCosto)}</span>
+            </span>
+            <span className="rv-c-gan" style={{ color:"#047857" }}>{fmt(totGan)}</span>
+            <span className="rv-c-mg" style={{ textAlign:"right" }}>
               <span className="rv-margen-badge" style={{ background:margenAno>20?"rgba(4,120,87,0.15)":"rgba(180,83,9,0.15)", color:margenAno>20?"#047857":"#b45309" }}>{fmtPct(margenAno)}</span>
             </span>
           </div>
@@ -312,12 +493,15 @@ function VistaMensual({ reporte: r }) {
           </div>
         </div>
       </div>
+      {/* "Resumen de pagos" se quitó: repetía recaudado, costo, ganancia y
+          margen de las tarjetas, y "monto recibido / vuelto" no aporta porque
+          la caja anota el monto justo (2 de 1.906 ventas tenían vuelto). */}
       <div className="rv-dos-col">
         <div className="rv-seccion">
           <p className="rv-seccion-titulo"><Users size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Por cajero</p>
           <div className="rv-card">
             {empleados.length===0 && <div className="rv-empty">Sin datos de cajeros</div>}
-            {empleados.map((e,i)=>{ const margenEmp=e.totalRecaudado>0?((e.ganancia||0)/e.totalRecaudado)*100:0; return (<div key={e.nombre+i} className="rv-empleado-bloque"><BarRow label={e.nombre} value={e.totalRecaudado||0} maxValue={maxEmp} color={COLORS[i%COLORS.length]} right={`${fmtN(e.totalVentas)} v. · ${fmt(e.ticketPromedio)}`} /><div className="rv-empleado-gan"><GananciaChip ganancia={e.ganancia||0} margen={margenEmp} /></div></div>); })}
+            {empleados.map((e,i)=>{ const margenEmp=e.totalRecaudado>0?((e.ganancia||0)/e.totalRecaudado)*100:0; return (<div key={e.nombre+i} className="rv-empleado-bloque"><BarRow label={e.nombre} value={e.totalRecaudado||0} maxValue={maxEmp} color={COLORS[i%COLORS.length]} right={`${fmtN(e.totalVentas)} ${e.totalVentas === 1 ? "venta" : "ventas"} · promedio ${fmt(e.ticketPromedio)}`} /><div className="rv-empleado-gan"><GananciaChip ganancia={e.ganancia||0} margen={margenEmp} /></div></div>); })}
           </div>
         </div>
         <div className="rv-seccion">
@@ -328,17 +512,6 @@ function VistaMensual({ reporte: r }) {
       <div className="rv-seccion">
         <p className="rv-seccion-titulo"><Package size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Detalle de productos — todos ({fmtN((r.productosMasVendidos||[]).length)})</p>
         <TablaProductosDetalle productos={r.productosMasVendidos || []} />
-      </div>
-      <div className="rv-seccion">
-        <p className="rv-seccion-titulo"><TrendingUp size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Resumen de pagos</p>
-        <div className="rv-card rv-pagos-grid">
-          <div className="rv-pago-item"><span className="rv-pago-label">Monto cobrado</span><span className="rv-pago-value" style={{ color:"#b45309" }}>{fmt(r.totalRecaudado)}</span></div>
-          <div className="rv-pago-item"><span className="rv-pago-label">Costo productos</span><span className="rv-pago-value" style={{ color:"#b91c1c" }}>{fmt(r.totalCosto)}</span></div>
-          <div className="rv-pago-item"><span className="rv-pago-label">Ganancia neta</span><span className="rv-pago-value" style={{ color:"#047857" }}>{fmt(r.gananciaTotal)}</span></div>
-          <div className="rv-pago-item"><span className="rv-pago-label">Margen</span><span className="rv-pago-value" style={{ color:"#4338ca" }}>{fmtPct(r.margenPromedio)}</span></div>
-          <div className="rv-pago-item"><span className="rv-pago-label">Monto recibido</span><span className="rv-pago-value" style={{ color:"#1d4ed8" }}>{fmt(r.totalMontoPagado)}</span></div>
-          <div className="rv-pago-item"><span className="rv-pago-label">Vuelto devuelto</span><span className="rv-pago-value" style={{ color:"#6b7280" }}>{fmt(r.totalVuelto)}</span></div>
-        </div>
       </div>
       <div className="rv-seccion">
         <p className="rv-seccion-titulo"><ReceiptText size={12} style={{ display:"inline", marginRight:6, verticalAlign:"middle" }} />Actividad diaria — {r.nombreMes} {r.año}</p>
