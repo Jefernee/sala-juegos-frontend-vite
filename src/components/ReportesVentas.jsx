@@ -230,13 +230,19 @@ const pasoRedondo = (max) => {
 function useAncho() {
   const [ancho, setAncho] = useState(0);
   const [nodo, setNodo] = useState(null);
+  // Se mide al montar (callback ref), así el primer dibujo ya tiene ancho y
+  // no depende de cuándo avise el ResizeObserver.
+  const ref = useCallback((n) => {
+    if (n) setAncho(Math.round(n.getBoundingClientRect().width));
+    setNodo(n);
+  }, []);
   useEffect(() => {
     if (!nodo) return undefined;
     const ro = new ResizeObserver(([e]) => setAncho(Math.round(e.contentRect.width)));
     ro.observe(nodo);
     return () => ro.disconnect();
   }, [nodo]);
-  return [setNodo, ancho];
+  return [ref, ancho];
 }
 
 function GraficoMeses({ meses = [], año, onSelectMes }) {

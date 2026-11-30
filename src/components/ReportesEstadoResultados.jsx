@@ -275,6 +275,284 @@ function VistaMensual({ reporte: r }) {
   );
 }
 
+// ── El año en un gráfico ────────────────────────────────────────────────────
+// Dos líneas en la misma escala de colones: lo que entró (ingresos) y lo que
+// salió (egresos). El espacio entre las dos ES la utilidad: verde suave donde
+// entró más de lo que salió, rojo suave donde salió más (pérdida). Así no hace
+// falta una tercera línea que se cruce con las otras. Los egresos llevan puntos
+// cuadrados para no depender solo del color (verde y rojo se confunden con
+// daltonismo).
+//
+// Debajo va el desglose completo —de dónde entró, en qué se fue y la resta—.
+// Arranca con TODO el año; tocar un mes lo cambia a ese mes, con la
+// comparación contra el anterior y el botón para abrirlo. El mes en curso va
+// punteado porque todavía no terminó.
+const MESES_MINUS = MESES.map((m) => m.toLowerCase());
+const C_ING = "#047857";
+const C_EGR = "#b91c1c";
+const enMiles = (n) => {
+  const a = Math.abs(n);
+  const s = a >= 1000 ? `₡${milesPunto(a / 1000)} mil` : `₡${milesPunto(a)}`;
+  return n < 0 ? `-${s}` : s;
+};
+const pasoRedondo = (rango) => {
+  const crudo = rango / 4;
+  const pot = 10 ** Math.floor(Math.log10(crudo || 1));
+  return [1, 2, 2.5, 5, 10].map((k) => k * pot).find((v) => v >= crudo) || pot * 10;
+};
+
+const ENTRO = [
+  ["ingresoPlays", "Alquiler de consolas (Plays)"],
+  ["ingresoVentas", "Ventas de productos"],
+  ["ingresoGanancias", "Ganancias de máquinas"],
+];
+const SALIO = [
+  ["costoVentas", "Mercadería vendida"],
+  ["egresoServicios", "Servicios"],
+  ["egresoReparaciones", "Reparaciones de equipo"],
+  ["inversionActivos", "Compra de equipo"],
+];
+
+function useAncho() {
+  const [ancho, setAncho] = useState(0);
+  const [nodo, setNodo] = useState(null);
+  // Se mide al montar (callback ref), así el primer dibujo ya tiene ancho y
+  // no depende de cuándo avise el ResizeObserver.
+  const ref = useCallback((n) => {
+    if (n) setAncho(Math.round(n.getBoundingClientRect().width));
+    setNodo(n);
+  }, []);
+  useEffect(() => {
+    if (!nodo) return undefined;
+    const ro = new ResizeObserver(([e]) => setAncho(Math.round(e.contentRect.width)));
+    ro.observe(nodo);
+    return () => ro.disconnect();
+  }, [nodo]);
+  return [ref, ancho];
+}
+
+function GraficoAnio({ meses = [], año, onSelectMes }) {
+  const [ref, ancho] = useAncho();
+  const [elegido, setElegido] = useState(null); // null = todo el año
+  const hoy = new Date();
+  const esAñoActual = Number(año) === hoy.getFullYear();
+  const mesHoy = hoy.getMonth() + 1;
+
+  const filas = meses.map((m) => ({
+    ...m,
+    ing: m.totalIngresos || 0,
+    egr: m.totalEgresos || 0,
+    uti: m.utilidadNeta || 0,
+    hay: !!m.generado && ((m.totalIngresos || 0) !== 0 || (m.totalEgresos || 0) !== 0),
+    enCurso: esAñoActual && m.mes === mesHoy,
+  }));
+  const conDatos = filas.filter((m) => m.hay);
+  if (!conDatos.length) return null;
+
+  const suma = (clave) => conDatos.reduce((a, m) => a + (m[clave] || 0), 0);
+  const año_ = {
+    totalIngresos: suma("totalIngresos"),
+    totalEgresos: suma("totalEgresos"),
+    utilidadNeta: suma("utilidadNeta"),
+    ...Object.fromEntries([...ENTRO, ...SALIO].map(([k]) => [k, suma(k)])),
+  };
+  const cerrados = conDatos.filter((m) => !m.enCurso);
+  const mejor = cerrados.reduce((b, m) => (!b || m.uti > b.uti ? m : b), null);
+  const enPerdida = conDatos.filter((m) => m.uti < 0);
+
+  const sel = elegido ? conDatos.find((m) => m.mes === elegido) : null;
+  const datos = sel || año_;
+  const previo = sel ? [...conDatos].reverse().find((m) => m.mes < sel.mes) : null;
+  const dif = sel && previo && !sel.enCurso ? sel.uti - previo.uti : null;
+
+  // Geometría
+  const ALTO = 210, IZQ = 60, DER = 12, ARR = 14, ABA = 26;
+  const W = Math.max(ancho, 260);
+  const vMax = Math.max(...conDatos.flatMap((m) => [m.ing, m.egr]), 1);
+  const paso = pasoRedondo(vMax);
+  const tope = paso * Math.ceil(vMax / paso);
+  const piso = 0;
+  const angosto = W < 480; // en el celular los meses van con la inicial
+  const x = (mes) => IZQ + ((mes - 1) / 11) * (W - IZQ - DER);
+  const y = (v) => ARR + ((tope - v) / (tope - piso)) * (ALTO - ARR - ABA);
+  const guias = [];
+  for (let v = piso; v <= tope + 1; v += paso) guias.push(v);
+  const columna = (W - IZQ - DER) / 11;
+
+  const camino = (clave) => {
+    const pts = conDatos.map((m) => [x(m.mes), y(m[clave])]);
+    const curso = conDatos[conDatos.length - 1]?.enCurso;
+    const sol = curso ? pts.slice(0, -1) : pts;
+    const n = pts.length;
+    return {
+      d: sol.map(([a, b], i) => `${i ? "L" : "M"}${a},${b}`).join(" "),
+      dCurso: curso && n > 1 ? `M${pts[n - 2][0]},${pts[n - 2][1]} L${pts[n - 1][0]},${pts[n - 1][1]}` : "",
+    };
+  };
+  const lineas = [
+    { clave: "ing", color: C_ING, nombre: "Ingresos" },
+    { clave: "egr", color: C_EGR, nombre: "Egresos" },
+  ];
+  // Zonas entre las dos líneas: cada una se dibuja sobre un lado y se recorta
+  // con el otro, así el verde queda solo donde ingresos > egresos y el rojo
+  // solo donde egresos > ingresos (también en los tramos donde se cruzan).
+  const pIng = conDatos.map((m) => `${x(m.mes)},${y(m.ing)}`);
+  const pEgr = conDatos.map((m) => `${x(m.mes)},${y(m.egr)}`);
+  const x0 = x(conDatos[0].mes), x1 = x(conDatos[conDatos.length - 1].mes);
+  const bajo = (pts) => `M${x0},${y(0)} L${pts.join(" L")} L${x1},${y(0)} Z`;
+  const sobre = (pts) => `M${x0},0 L${pts.join(" L")} L${x1},0 Z`;
+
+  const pctDe = (v, total) => (total > 0 ? ` · ${Math.round((v / total) * 100)}%` : "");
+  const titulo = sel ? `${MESES[sel.mes]} ${año}` : `Todo ${año}`;
+
+  return (
+    <div className="er-ga">
+      <p className="er-ga-resumen">
+        En {año} entraron <strong>{fmt(año_.totalIngresos)}</strong> y salieron{" "}
+        <strong>{fmt(año_.totalEgresos)}</strong>: {año_.utilidadNeta >= 0 ? "te quedaron" : "faltaron"}{" "}
+        <strong className={signClass(año_.utilidadNeta)}>{fmt(Math.abs(año_.utilidadNeta))}</strong>.
+        {mejor && <> El mejor mes fue <strong>{MESES[mejor.mes]}</strong> ({fmt(mejor.uti)}).</>}
+        {enPerdida.length > 0 && (
+          <> {enPerdida.length === 1 ? "Un mes quedó en pérdida" : `${enPerdida.length} meses quedaron en pérdida`}:{" "}
+            {enPerdida.map((m) => MESES_MINUS[m.mes]).join(", ")}.</>
+        )}
+      </p>
+
+      <div className="er-ga-leyenda">
+        {lineas.map((l) => (
+          <span key={l.clave}>
+            <i className={l.clave === "egr" ? "er-ga-cuadro" : ""} style={{ background: l.color }} />{l.nombre}
+          </span>
+        ))}
+        <span><i className="er-ga-zona" style={{ background: "rgba(4,120,87,0.18)" }} />Te quedó</span>
+        <span><i className="er-ga-zona" style={{ background: "rgba(185,28,28,0.18)" }} />Pérdida</span>
+        <span className="er-ga-hint">Tocá un mes para ver su detalle</span>
+      </div>
+
+      <div ref={ref} className="er-ga-lienzo">
+        {ancho > 0 && (
+          <svg width={W} height={ALTO} role="img" aria-label={`Ingresos, egresos y utilidad neta por mes de ${año}`}>
+            {guias.map((v) => (
+              <g key={v}>
+                <line x1={IZQ} x2={W - DER} y1={y(v)} y2={y(v)} className={v === 0 ? "er-ga-cero" : "er-ga-guia"} />
+                <text x={IZQ - 8} y={y(v) + 4} textAnchor="end" className="er-ga-eje">{v === 0 ? "₡0" : enMiles(v)}</text>
+              </g>
+            ))}
+            {filas.map((m) => (
+              <text key={m.mes} x={x(m.mes)} y={ALTO - 8} textAnchor="middle"
+                className={`er-ga-eje${m.mes === elegido ? " er-ga-eje--sel" : ""}${m.hay ? "" : " er-ga-eje--vacio"}`}>
+                {angosto ? MESES[m.mes][0] : MESES[m.mes].slice(0, 3)}
+              </text>
+            ))}
+            {sel && <line x1={x(sel.mes)} x2={x(sel.mes)} y1={ARR - 4} y2={ALTO - ABA} className="er-ga-cruz" />}
+
+            <defs>
+              <clipPath id="er-ga-bajo-ing"><path d={bajo(pIng)} /></clipPath>
+              <clipPath id="er-ga-bajo-egr"><path d={bajo(pEgr)} /></clipPath>
+            </defs>
+            {conDatos.length > 1 && (
+              <>
+                <path d={sobre(pEgr)} fill={C_ING} opacity="0.18" clipPath="url(#er-ga-bajo-ing)" />
+                <path d={sobre(pIng)} fill={C_EGR} opacity="0.18" clipPath="url(#er-ga-bajo-egr)" />
+              </>
+            )}
+            {lineas.map((l) => {
+              const c = camino(l.clave);
+              return (
+                <g key={l.clave}>
+                  <path d={c.d} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                  {c.dCurso && <path d={c.dCurso} fill="none" stroke={l.color} strokeWidth="2" strokeDasharray="4 4" />}
+                </g>
+              );
+            })}
+            {conDatos.map((m) => {
+              const s = m.mes === elegido;
+              const r = s ? 5.5 : 4;
+              return (
+                <g key={m.mes}>
+                  {lineas.map((l) => {
+                    const relleno = m.enCurso ? "#fff" : l.color;
+                    const borde = m.enCurso ? l.color : "#fff";
+                    const cx = x(m.mes), cy = y(m[l.clave]);
+                    return l.clave === "egr" ? (
+                      <rect key={l.clave} x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx="1.5" fill={relleno} stroke={borde} strokeWidth="2" />
+                    ) : (
+                      <circle key={l.clave} cx={cx} cy={cy} r={r} fill={relleno} stroke={borde} strokeWidth="2" />
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+            {filas.map((m) => (
+              <rect key={m.mes} x={x(m.mes) - columna / 2} y={0} width={columna} height={ALTO}
+                fill="transparent" style={{ cursor: m.hay ? "pointer" : "default" }}
+                onClick={() => m.hay && setElegido(m.mes === elegido ? null : m.mes)}>
+                <title>{m.hay ? `${MESES[m.mes]}: utilidad ${fmt(m.uti)}` : `${MESES[m.mes]}: sin datos`}</title>
+              </rect>
+            ))}
+          </svg>
+        )}
+      </div>
+
+      <div className="er-ga-detalle">
+        <div className="er-ga-detalle-cab">
+          <p className="er-ga-detalle-titulo">
+            {titulo}
+            {sel?.enCurso && <span className="er-ga-curso"> · va en curso</span>}
+          </p>
+          {sel && (
+            <button type="button" className="er-ga-link" onClick={() => setElegido(null)}>Ver todo el año</button>
+          )}
+        </div>
+
+        <div className="er-ga-cols">
+          <div className="er-ga-bloque">
+            <p className="er-ga-bloque-titulo"><i style={{ background: C_ING }} />Entró</p>
+            {ENTRO.map(([k, nombre]) => (
+              <div key={k} className="er-ga-fila">
+                <span>{nombre}<span className="er-ga-pct">{pctDe(datos[k] || 0, datos.totalIngresos)}</span></span>
+                <span>{fmt(datos[k])}</span>
+              </div>
+            ))}
+            <div className="er-ga-fila er-ga-fila--total"><span>Total de ingresos</span><span>{fmt(datos.totalIngresos)}</span></div>
+          </div>
+          <div className="er-ga-bloque">
+            <p className="er-ga-bloque-titulo"><i className="er-ga-cuadro" style={{ background: C_EGR }} />Salió</p>
+            {SALIO.map(([k, nombre]) => (
+              <div key={k} className="er-ga-fila">
+                <span>{nombre}<span className="er-ga-pct">{pctDe(datos[k] || 0, datos.totalEgresos)}</span></span>
+                <span>{fmt(datos[k])}</span>
+              </div>
+            ))}
+            <div className="er-ga-fila er-ga-fila--total"><span>Total de egresos</span><span>{fmt(datos.totalEgresos)}</span></div>
+          </div>
+        </div>
+
+        <div className="er-ga-resta">
+          <div className="er-ga-fila"><span>Ingresos</span><span>{fmt(datos.totalIngresos)}</span></div>
+          <div className="er-ga-fila er-ga-fila--menos"><span>− Egresos</span><span>{fmt(datos.totalEgresos)}</span></div>
+          <div className="er-ga-fila er-ga-fila--final">
+            <span>= Utilidad neta</span>
+            <span className={signClass(datos.utilidadNeta)}>{fmt(datos.utilidadNeta)}</span>
+          </div>
+        </div>
+
+        {dif != null && (
+          <p className={`er-ga-contra ${dif >= 0 ? "er-pos" : "er-neg"}`}>
+            {dif >= 0 ? "▲" : "▼"} Quedaron {fmt(Math.abs(dif))} {dif >= 0 ? "más" : "menos"} que en {MESES_MINUS[previo.mes]}
+          </p>
+        )}
+        {sel && (
+          <button type="button" className="er-ga-abrir" onClick={() => onSelectMes(sel.mes)}>
+            Abrir {MESES_MINUS[sel.mes]} completo →
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Vista de un año ──────────────────────────────────────────────────────────
 function VistaAnual({ data, onSelectMes }) {
   const meses  = data?.meses || [];
@@ -290,6 +568,13 @@ function VistaAnual({ data, onSelectMes }) {
         <KPICard label="Egresos del año" value={fmt(totEg)} sub="Gastos + compras de equipo" icon={TrendingDown} color="#dc2626" />
         <KPICard label="Utilidad operativa" value={fmt(totOper)} sub="Del negocio operando" icon={Activity} color="#2563eb" valueClass={signClass(totOper)} />
         <KPICard label="Utilidad neta" value={fmt(totNeta)} sub="Después de compras de equipo" icon={Wallet} color={totNeta < 0 ? "#dc2626" : "#059669"} valueClass={signClass(totNeta)} />
+      </div>
+
+      <div className="er-seccion">
+        <p className="er-seccion-titulo"><Activity size={13} /> El año mes a mes</p>
+        <div className="er-card">
+          <GraficoAnio meses={meses} año={data?.año} onSelectMes={onSelectMes} />
+        </div>
       </div>
 
       <div className="er-seccion">
