@@ -30,6 +30,7 @@ import { Bolsas, Escalera } from "./FinanzasBolsas";
 import MesSelector from "./MesSelector";
 import FinanzasAperturaModal from "./FinanzasAperturaModal";
 import FinanzasReporteAnual from "./FinanzasReporteAnual";
+import { descargarPdfMes } from "./finanzasReportePdf";
 import { ModalOverlay, ConfirmarEliminar, Paginacion, ErrorRecarga, EstadoVacio, Cargando } from "./Comunes";
 
 const LIMITE = 10;
@@ -1393,6 +1394,7 @@ const FinanzasPersonalesPanel = ({ getAuthHeaders, mostrarNotif, manejarError })
   const [eliminando, setEliminando] = useState(false);
   const [modalApertura, setModalApertura] = useState(false);
   const [vista, setVista] = useState("mes");       // "mes" | "anual"
+  const [haciendoPdf, setHaciendoPdf] = useState(false);
 
   // Categorías: se cargan una sola vez (alimentan los selects del formulario) y
   // quedan cacheadas en memoria, así volver a la pestaña no repite la llamada.
@@ -1775,6 +1777,25 @@ const FinanzasPersonalesPanel = ({ getAuthHeaders, mostrarNotif, manejarError })
           </button>
         )}
         <div className="fin-acciones__botones">
+          <button
+            className="admin-btn-ghost"
+            disabled={haciendoPdf || !resumen || movsMes == null}
+            onClick={async () => {
+              setHaciendoPdf(true);
+              try {
+                await descargarPdfMes({
+                  mes, anio, resumen, movs: movsMes, filasPlata, filasAhorro, puedoGastar, prestamos,
+                });
+              } catch (err) {
+                console.error(err);
+                mostrarNotif("No se pudo armar el PDF. Probá de nuevo.", "error");
+              } finally {
+                setHaciendoPdf(false);
+              }
+            }}
+          >
+            {haciendoPdf ? "Armando el PDF…" : "⬇️ Descargar el mes"}
+          </button>
           <button className="btn admin-btn admin-btn--blue px-4 fw-bold" onClick={() => setVista("anual")}>
             📅 Reporte del año
           </button>

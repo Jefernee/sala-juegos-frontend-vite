@@ -20,6 +20,7 @@ import { getAxios, formatCRC, MESES } from "./adminUtils";
 import { FIN_BASE as BASE, formatCRCsigned, formatPct, PALETA, iconoCat } from "./finanzasComunes";
 import { Bolsas, Escalera } from "./FinanzasBolsas";
 import { ErrorRecarga, EstadoVacio, Cargando } from "./Comunes";
+import { descargarPdfAnio } from "./finanzasReportePdf";
 
 // Años disponibles cacheados en memoria: cambian solo cuando se registra un
 // movimiento en un año nuevo, así que no vale repetir la llamada al volver.
@@ -209,6 +210,7 @@ const FinanzasReporteAnual = ({ anioInicial, getAuthHeaders, manejarError, onVol
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(false);
   const [mesAbierto, setMesAbierto] = useState(null);
+  const [haciendoPdf, setHaciendoPdf] = useState(false);
 
   // Años con datos para el selector (vienen ordenados del más nuevo al más
   // viejo e incluyen el actual). Si falla, se cae al año que se está viendo.
@@ -362,6 +364,27 @@ const FinanzasReporteAnual = ({ anioInicial, getAuthHeaders, manejarError, onVol
             </button>
           ))}
         </div>
+        {!error && !cargando && !sinDatos && (
+          <button
+            className="admin-btn-ghost"
+            disabled={haciendoPdf}
+            onClick={async () => {
+              setHaciendoPdf(true);
+              try {
+                await descargarPdfAnio({
+                  anio, data, filasPlata, filasAhorro, saldoFinal: rec.saldoFinalAnio, enCurso,
+                });
+              } catch (err) {
+                console.error(err);
+                manejarError(err);
+              } finally {
+                setHaciendoPdf(false);
+              }
+            }}
+          >
+            {haciendoPdf ? "Armando el PDF…" : "⬇️ Descargar el año"}
+          </button>
+        )}
       </div>
 
       {error ? (

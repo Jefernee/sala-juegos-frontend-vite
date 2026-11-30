@@ -425,7 +425,8 @@
    el degradado oscuro, así que ahí sí se pintan claros. */
 .resumen-header > .admin-btn-ghost,
 .fin-anual-head > .admin-btn-ghost,
-.fin-acciones > .admin-btn-ghost {
+.fin-acciones > .admin-btn-ghost,
+.fin-acciones__botones > .admin-btn-ghost {
   background: rgba(255, 255, 255, 0.05);
   border-color: rgba(255, 255, 255, 0.18);
   color: #cbd5e1;
@@ -433,7 +434,8 @@
 
 .resumen-header > .admin-btn-ghost:hover:not(:disabled),
 .fin-anual-head > .admin-btn-ghost:hover:not(:disabled),
-.fin-acciones > .admin-btn-ghost:hover:not(:disabled) {
+.fin-acciones > .admin-btn-ghost:hover:not(:disabled),
+.fin-acciones__botones > .admin-btn-ghost:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
 }
@@ -2924,7 +2926,8 @@
   .fin-acciones { flex-direction: column; align-items: stretch; }
   .fin-acciones > .admin-btn-ghost { width: 100%; }
   .fin-acciones__botones { margin-left: 0; }
-  .fin-acciones__botones > .admin-btn { flex: 1 1 100%; }
+  .fin-acciones__botones > .admin-btn,
+  .fin-acciones__botones > .admin-btn-ghost { flex: 1 1 100%; }
   .fin-apertura-chip { justify-content: space-between; }
   .fin-apertura-acciones > .admin-btn-ghost--rojo { width: 100%; order: 2; }
 }
