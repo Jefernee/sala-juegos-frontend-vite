@@ -541,31 +541,88 @@ const AhorroDetalle = ({ apartado, entrado, pagado, pagadoPorBolsa, retiros, mov
 // Préstamos que se dieron menos los abonos que ya devolvieron, por persona
 // (GET /prestamos). No depende del mes: es lo que deben HOY. Solo se muestra
 // quien todavía debe algo; si nadie debe nada, la tarjeta no aparece.
-const TeDeben = ({ datos }) => {
+// "No me va a pagar" (con confirmación) deja de contar lo que esa persona debe;
+// no cambia la plata a mano ni el ahorro, porque esa plata ya había salido.
+// Después queda un aviso con "Deshacer" por si fue sin querer.
+const TeDeben = ({ datos, onNoPaga, onDeshacer, ultimoNoPago, onCerrarAviso }) => {
+  const [confirmando, setConfirmando] = useState(null); // clave de la persona
+  const [enviando, setEnviando] = useState(false);
   const deben = (datos?.personas || []).filter((p) => p.pendiente > 0);
-  if (!deben.length) return null;
-  return (
-    <div className="fin-ahorro fin-tedeben">
-      <div className="fin-ahorro__lista">
-        <div className="fin-tedeben__cabeza">
-          <span className="fin-ahorro__subtitulo">🤝 Te deben</span>
-          <strong className="fin-tedeben__total">{formatCRC(datos.totalTeDeben)}</strong>
-        </div>
-        {deben.map((p) => (
-          <div key={p.persona} className="fin-tedeben__persona">
-            <div className="fin-ahorro__item">
-              <span className="fin-ahorro__item-nombre">{p.persona}</span>
-              <span className="fin-ahorro__item-monto">{formatCRC(p.pendiente)}</span>
-            </div>
-            <p className="fin-tedeben__detalle">
-              {p.abonado > 0
-                ? `Le prestaste ${formatCRC(p.prestado)} y ya te devolvió ${formatCRC(p.abonado)}`
-                : `Le prestaste ${formatCRC(p.prestado)}`}
-            </p>
-          </div>
-        ))}
-      </div>
+
+  // El aviso de "Deshacer" se va solo a los 10 segundos.
+  useEffect(() => {
+    if (!ultimoNoPago) return undefined;
+    const t = setTimeout(onCerrarAviso, 10000);
+    return () => clearTimeout(t);
+  }, [ultimoNoPago, onCerrarAviso]);
+
+  const confirmar = async (p) => {
+    setEnviando(true);
+    const ok = await onNoPaga(p.persona);
+    setEnviando(false);
+    if (ok) setConfirmando(null);
+  };
+
+  const aviso = ultimoNoPago && (
+    <div className="fin-tedeben__aviso" role="status">
+      <span>{ultimoNoPago.persona} ya no te debe nada.</span>
+      <button type="button" onClick={() => onDeshacer(ultimoNoPago.id)}>Deshacer</button>
     </div>
+  );
+
+  if (!deben.length) return aviso || null;
+  return (
+    <>
+      <div className="fin-ahorro fin-tedeben">
+        <div className="fin-ahorro__lista">
+          <div className="fin-tedeben__cabeza">
+            <span className="fin-ahorro__subtitulo">🤝 Te deben</span>
+            <strong className="fin-tedeben__total">{formatCRC(datos.totalTeDeben)}</strong>
+          </div>
+          {deben.map((p) => {
+            const clave = p.clave || p.persona;
+            const abierta = confirmando === clave;
+            return (
+              <div key={clave} className="fin-tedeben__persona">
+                <div className="fin-ahorro__item">
+                  <span className="fin-ahorro__item-nombre">{p.persona}</span>
+                  <span className="fin-ahorro__item-monto">{formatCRC(p.pendiente)}</span>
+                </div>
+                <p className="fin-tedeben__detalle">
+                  <span>
+                    {p.abonado > 0
+                      ? `Le prestaste ${formatCRC(p.prestado)} y ya te devolvió ${formatCRC(p.abonado)}`
+                      : `Le prestaste ${formatCRC(p.prestado)}`}
+                  </span>
+                  {!abierta && (
+                    <button type="button" className="fin-tedeben__nopago" onClick={() => setConfirmando(clave)}>
+                      No me va a pagar
+                    </button>
+                  )}
+                </p>
+                {abierta && (
+                  <div className="fin-tedeben__confirma">
+                    <p>
+                      ¿Dejás de contar los <strong>{formatCRC(p.pendiente)}</strong> que te debe {p.persona}? Tu
+                      plata a mano y tus ahorros quedan igual.
+                    </p>
+                    <div className="fin-tedeben__botones">
+                      <button type="button" className="fin-tedeben__si" disabled={enviando} onClick={() => confirmar(p)}>
+                        {enviando ? "Guardando…" : "Sí, ya no me debe"}
+                      </button>
+                      <button type="button" className="fin-tedeben__no" disabled={enviando} onClick={() => setConfirmando(null)}>
+                        Volver
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {aviso}
+    </>
   );
 };
 
@@ -1496,6 +1553,32 @@ const FinanzasPersonalesPanel = ({ getAuthHeaders, mostrarNotif, manejarError })
     }
   }, [getAuthHeaders]);
 
+  // "No me va a pagar" y su "Deshacer". La respuesta ya trae "Te deben" al día.
+  const [ultimoNoPago, setUltimoNoPago] = useState(null); // { id, persona }
+  const cerrarAvisoNoPago = useCallback(() => setUltimoNoPago(null), []);
+  const marcarNoPaga = useCallback(async (persona) => {
+    try {
+      const axios = await getAxios();
+      const res = await axios.post(`${BASE}/prestamos/no-pago`, { persona }, getAuthHeaders());
+      setPrestamos(res.data?.prestamos || null);
+      setUltimoNoPago({ id: res.data?.perdon?._id, persona: res.data?.perdon?.persona || persona });
+      return true;
+    } catch (err) {
+      manejarError(err);
+      return false;
+    }
+  }, [getAuthHeaders, manejarError]);
+  const deshacerNoPaga = useCallback(async (id) => {
+    try {
+      const axios = await getAxios();
+      const res = await axios.delete(`${BASE}/prestamos/no-pago/${id}`, getAuthHeaders());
+      setPrestamos(res.data?.prestamos || null);
+      setUltimoNoPago(null);
+    } catch (err) {
+      manejarError(err);
+    }
+  }, [getAuthHeaders, manejarError]);
+
   // "Lo que solés gastar" por categoría (GET /limites). Complementario: si
   // falla, simplemente no hay avisos de límite.
   const [limites, setLimites] = useState(null); // { avanceMes, categorias: [] }
@@ -1866,7 +1949,13 @@ const FinanzasPersonalesPanel = ({ getAuthHeaders, mostrarNotif, manejarError })
                 movsMes={movsMes}
               />
               {/* A quién le prestaste y cuánto falta que te devuelvan. */}
-              <TeDeben datos={prestamos} />
+              <TeDeben
+                datos={prestamos}
+                onNoPaga={marcarNoPaga}
+                onDeshacer={deshacerNoPaga}
+                ultimoNoPago={ultimoNoPago}
+                onCerrarAviso={cerrarAvisoNoPago}
+              />
             </div>
           </div>
 

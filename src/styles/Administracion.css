@@ -4254,6 +4254,81 @@
   margin: 0.1rem 0 0;
   font-size: 0.76rem;
   color: var(--txt-4);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+/* "No me va a pagar": un enlace discreto, sin color, al lado del detalle. */
+.fin-tedeben__nopago {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.76rem;
+  color: var(--txt-3);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fin-tedeben__confirma {
+  margin-top: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  background: #f9fafb;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--txt-2);
+}
+.fin-tedeben__confirma p { margin: 0 0 0.6rem; }
+.fin-tedeben__confirma strong { color: var(--txt); font-variant-numeric: tabular-nums; }
+.fin-tedeben__botones { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.fin-tedeben__si,
+.fin-tedeben__no {
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 0.45rem 0.8rem;
+  cursor: pointer;
+}
+.fin-tedeben__si { background: var(--txt); color: #fff; border: 1px solid var(--txt); }
+.fin-tedeben__no { background: #fff; color: var(--txt-2); border: 1px solid var(--borde); }
+.fin-tedeben__si:disabled,
+.fin-tedeben__no:disabled { opacity: 0.6; cursor: default; }
+
+/* Aviso con "Deshacer" después de marcar que no va a pagar. */
+.fin-tedeben__aviso {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 1050;
+  width: min(380px, calc(100vw - 2rem));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--txt);
+  color: #fff;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+}
+.fin-tedeben__aviso button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* "3 movs. ▸" al lado del nombre: avisa que la fila se despliega. */
